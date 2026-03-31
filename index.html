@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RXO Fuel Price Sensitivity Analysis</title>
+<meta name="description" content="Interactive fuel price sensitivity analysis for RXO Inc (NYSE: RXO) — crude oil scenario modeling, historical comparisons, and hedging assessment." />
+<meta property="og:title" content="RXO Fuel Sensitivity Analysis — Iran Conflict Scenario" />
+<meta property="og:description" content="Interactive dashboard: How elevated crude oil prices flow through to RXO's margins. Scenario modeling at Brent $114 / WTI $105." />
+<meta property="og:type" content="website" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛽</text></svg>" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone/babel.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  body { background: #0a0e17; color: #f1f5f9; font-family: 'Inter', -apple-system, sans-serif; }
+  button { font-family: inherit; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #111827; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  table { font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const TABS = [
+  { id: "verdict", label: "Bottom Line", icon: "⚡" },
+  { id: "model", label: "How It Works", icon: "🔧" },
+  { id: "history", label: "Historical", icon: "📊" },
+  { id: "scenarios", label: "Scenarios", icon: "🎯" },
+  { id: "hedging", label: "Hedging", icon: "🛡️" },
+  { id: "analysts", label: "Analysts & Stock", icon: "📈" },
+];
+
+const C = {
+  bg: "#0a0e17", card: "#111827", cardHover: "#1a2236", border: "#1e293b",
+  accent: "#f59e0b", accentDim: "#92400e", red: "#ef4444", redDim: "#7f1d1d",
+  green: "#22c55e", greenDim: "#14532d", blue: "#3b82f6", blueDim: "#1e3a5f",
+  text: "#f1f5f9", textDim: "#94a3b8", textMuted: "#64748b",
+  purple: "#a78bfa", orange: "#fb923c",
+};
+
+const CURRENT = {
+  brent: 114, wti: 105, diesel: 5.375, rxoPrice: 13.91,
+  rxoRev: 5742, brokerageGM: 11.2, ebitda: 17, sharesOut: 164,
+};
+
+const SCENARIOS = [
+  { name: "Pre-Crisis Baseline", wti: 62, brent: 66, diesel: 3.50, gmImpact: 0, ebitdaImpact: 0, color: C.green, probability: "0%" },
+  { name: "Mild Escalation", wti: 80, brent: 85, diesel: 4.10, gmImpact: -0.8, ebitdaImpact: -15, color: C.blue, probability: "15%" },
+  { name: "Current State", wti: 105, brent: 114, diesel: 5.375, gmImpact: -2.1, ebitdaImpact: -35, color: C.accent, probability: "40%" },
+  { name: "Sustained $120+", wti: 120, brent: 128, diesel: 5.90, gmImpact: -3.0, ebitdaImpact: -50, color: C.orange, probability: "25%" },
+  { name: "Strait Closure", wti: 145, brent: 155, diesel: 7.10, gmImpact: -4.5, ebitdaImpact: -75, color: C.red, probability: "15%" },
+  { name: "2008-Style Spike", wti: 170, brent: 180, diesel: 8.50, gmImpact: -6.0, ebitdaImpact: -95, color: "#dc2626", probability: "5%" },
+];
+
+const HISTORY = [
+  { period: "2008 Oil Shock", wti: 145, diesel: 4.76, event: "Global financial crisis + oil superspike", brokerImpact: "XPO (pre-split) margins compressed ~300bps. Spot rates surged but contract repricing lagged 60-90 days. Carrier failures spiked.", duration: "5 months" },
+  { period: "2011 Arab Spring", wti: 113, diesel: 4.05, event: "Libyan civil war, MENA instability", brokerImpact: "Freight brokers saw 150-200bps margin compression. Fuel surcharges adjusted but with 2-4 week lag. Smaller carriers exited.", duration: "8 months" },
+  { period: "2014 Pre-Crash Peak", wti: 107, diesel: 3.97, event: "ISIS expansion, strong global demand", brokerImpact: "Margins stable due to gradual price rise. Contract surcharges kept pace. Broker margins held within 50bps of normal.", duration: "6 months" },
+  { period: "2022 Ukraine Invasion", wti: 124, diesel: 5.81, event: "Russia-Ukraine war, sanctions on Russian oil", brokerImpact: "XPO/RXO brokerage margins fell from ~18% to ~15%. Diesel PPI rose 109% YoY. Spot rates eventually caught up within ~3 months but contract shippers resisted repricing.", duration: "4 months at peak" },
+  { period: "2026 Iran Conflict (Now)", wti: 105, diesel: 5.375, event: "Iran strikes, Strait of Hormuz disruption", brokerImpact: "RXO brokerage margin already compressed to 11.2% in Q4'25. Diesel up 54% from pre-crisis. Carrier cost-of-purchased-transportation rising faster than revenue per load. Stock down 30% from 52-wk high.", duration: "Ongoing" },
+];
+
+function MetricCard({ label, value, subtext, color, small }) {
+  return (
+    <div style={{
+      background: C.card, border: `1px solid ${C.border}`, borderRadius: 12,
+      padding: small ? "12px 16px" : "18px 22px", borderLeft: `3px solid ${color || C.accent}`,
+    }}>
+      <div style={{ color: C.textDim, fontSize: small ? 11 : 12, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace" }}>{label}</div>
+      <div style={{ color: C.text, fontSize: small ? 20 : 28, fontWeight: 700, fontFamily: "'Space Grotesk', sans-serif", lineHeight: 1.1 }}>{value}</div>
+      {subtext && <div style={{ color: C.textMuted, fontSize: 11, marginTop: 4 }}>{subtext}</div>}
+    </div>
+  );
+}
+
+function BarChart({ data, maxVal, labelKey, valueKey, colorKey, unit, height = 200 }) {
+  const max = maxVal || Math.max(...data.map(d => d[valueKey]));
+  return (
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height, paddingTop: 20 }}>
+      {data.map((d, i) => {
+        const pct = (d[valueKey] / max) * 100;
+        return (
+          <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, height: "100%" }}>
+            <div style={{ color: d[colorKey] || C.accent, fontSize: 12, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>
+              {unit === "$" ? `$${d[valueKey]}` : `${d[valueKey]}${unit || ""}`}
+            </div>
+            <div style={{ flex: 1, width: "100%", display: "flex", alignItems: "flex-end" }}>
+              <div style={{
+                width: "100%", height: `${pct}%`,
+                background: `linear-gradient(to top, ${d[colorKey] || C.accent}22, ${d[colorKey] || C.accent}88)`,
+                border: `1px solid ${d[colorKey] || C.accent}44`,
+                borderRadius: "6px 6px 0 0", minHeight: 4, transition: "height 0.6s ease",
+              }} />
+            </div>
+            <div style={{ color: C.textDim, fontSize: 10, textAlign: "center", lineHeight: 1.2, maxWidth: 80 }}>{d[labelKey]}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ProgressBar({ value, max, color, label, showPct }) {
+  const pct = Math.min((value / max) * 100, 100);
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+        <span style={{ color: C.textDim, fontSize: 12 }}>{label}</span>
+        <span style={{ color: color, fontSize: 12, fontWeight: 600, fontFamily: "'JetBrains Mono', monospace" }}>{showPct ? `${pct.toFixed(0)}%` : value}</span>
+      </div>
+      <div style={{ height: 8, background: "#1e293b", borderRadius: 4, overflow: "hidden" }}>
+        <div style={{ height: "100%", width: `${pct}%`, background: color, borderRadius: 4, transition: "width 0.8s ease" }} />
+      </div>
+    </div>
+  );
+}
+
+function VerdictTab() {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <div style={{
+        background: `linear-gradient(135deg, ${C.redDim}, ${C.card})`,
+        border: `1px solid ${C.red}44`, borderRadius: 16, padding: 28, position: "relative", overflow: "hidden",
+      }}>
+        <div style={{ position: "absolute", top: 12, right: 16, fontSize: 11, background: C.red, color: "#fff", padding: "4px 12px", borderRadius: 20, fontWeight: 700, letterSpacing: 0.5 }}>HIGH RISK</div>
+        <div style={{ color: C.red, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 2, marginBottom: 8, fontFamily: "'JetBrains Mono', monospace" }}>Bottom Line Up Front</div>
+        <div style={{ color: C.text, fontSize: 20, fontWeight: 700, lineHeight: 1.4, marginBottom: 16 }}>
+          RXO is <span style={{ color: C.red }}>highly vulnerable</span> to sustained crude price elevation — but not for the reason most people think.
+        </div>
+        <div style={{ color: C.textDim, fontSize: 14, lineHeight: 1.7 }}>
+          As an <strong style={{ color: C.accent }}>asset-light broker</strong>, RXO doesn't burn a single gallon of diesel. But that doesn't protect them. Rising fuel costs create a <strong style={{ color: C.red }}>margin squeeze from both sides</strong>: carriers demand higher rates immediately (their costs are real), while shippers resist repricing (they're locked into contracts). RXO sits in the middle absorbing the gap. Every dollar diesel rises costs RXO margin points, not fuel dollars.
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+        <MetricCard label="RXO Stock" value={`$${CURRENT.rxoPrice}`} subtext="Down 30% from 52-wk high" color={C.red} small />
+        <MetricCard label="Diesel Now" value={`$${CURRENT.diesel}`} subtext="Up 54% from pre-crisis" color={C.red} small />
+        <MetricCard label="Brokerage GM" value={`${CURRENT.brokerageGM}%`} subtext="Was 17-18% in 2023" color={C.orange} small />
+        <MetricCard label="Q4 EBITDA" value={`$${CURRENT.ebitda}M`} subtext="Down 60% YoY" color={C.red} small />
+        <MetricCard label="WTI Crude" value={`$${CURRENT.wti}`} subtext="Brent at $114" color={C.accent} small />
+        <MetricCard label="Consensus" value="Hold" subtext="Avg target $16.07" color={C.textMuted} small />
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Three Reasons This Hurts RXO More Than You'd Expect</div>
+        {[
+          { num: "01", title: "The Timing Mismatch Trap", desc: "Carriers raise rates in days. RXO's shipper contracts reprice in weeks to months. During the 2022 Ukraine spike, this lag compressed brokerage margins by ~300bps over 60-90 days. It's happening again now — carrier buy-rates are rising 15%+ month-over-month while RXO's sell-rates to shippers barely move.", color: C.red },
+          { num: "02", title: "No Fuel Hedging Program", desc: "RXO does NOT use fuel derivatives or hedging instruments. Their 10-K mentions fuel volatility as a risk factor but their 'mitigation' is limited to fuel surcharge pass-throughs — which are the very mechanism that creates the timing mismatch. This is fundamentally different from airlines, which hedge 30-60% of fuel exposure.", color: C.orange },
+          { num: "03", title: "Already Bleeding Before the Spike", desc: "RXO entered this crisis with margins already compressed. Brokerage GM fell from 18% (Q4'23) to 11.2% (Q4'25) due to the Coyote integration costs and a soft freight market. There's almost no margin buffer left. Q1'26 EBITDA guidance of $8.5M midpoint is essentially breakeven for a $5.7B revenue company.", color: C.accent },
+        ].map((r, i) => (
+          <div key={i} style={{ display: "flex", gap: 16, marginBottom: 20, padding: 16, background: `${r.color}08`, borderRadius: 10, border: `1px solid ${r.color}22` }}>
+            <div style={{ color: r.color, fontSize: 28, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace", minWidth: 36 }}>{r.num}</div>
+            <div>
+              <div style={{ color: C.text, fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{r.title}</div>
+              <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.6 }}>{r.desc}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.green, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Counterarguments / Silver Linings</div>
+        {[
+          "Asset-light model means zero direct fuel cost — no fleet to refuel, no balance sheet fuel liability",
+          "Eventually, sustained high fuel = carrier exits → tighter capacity → higher broker pricing power (happened in 2022 after ~3 months)",
+          "Coyote integration synergies ($70M+ annually) could offset some margin compression if realized on schedule",
+          "Trading at 0.53x EV/Sales vs. peers at 1.5-2.0x — if the cycle turns, significant upside exists",
+          "Fuel surcharges DO eventually adjust — the question is whether RXO survives the 60-90 day lag period with margins intact",
+        ].map((s, i) => (
+          <div key={i} style={{ display: "flex", gap: 10, marginBottom: 10, alignItems: "flex-start" }}>
+            <span style={{ color: C.green, fontSize: 14, marginTop: 2 }}>✓</span>
+            <span style={{ color: C.textDim, fontSize: 13, lineHeight: 1.5 }}>{s}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ModelTab() {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 18, fontWeight: 700, marginBottom: 8 }}>How Fuel Costs Flow Through to RXO</div>
+        <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.6, marginBottom: 20 }}>
+          RXO is a middleman. They don't own trucks or burn fuel. But fuel is the #1 cost driver for the carriers they hire, and that cost pressure gets transmitted to RXO through the pricing mechanism. Here's the chain:
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+          {[
+            { step: "Crude Oil Rises", detail: "Middle East conflict → Brent goes from $66 to $114 (+73%)", color: C.red, arrow: true },
+            { step: "Diesel Price Jumps", detail: "Crude-to-diesel crack spread widens. Diesel goes from $3.50 to $5.38/gal (+54%). Diesel rises MORE than crude due to refinery constraints.", color: C.orange, arrow: true },
+            { step: "Carrier Costs Spike", detail: "Fuel = 20-30% of carrier operating cost. At 6 MPG and $5.38/gal, that's $0.90/mile in fuel alone. Carriers demand higher rates within DAYS.", color: C.accent, arrow: true },
+            { step: "RXO's Buy-Side Jumps", detail: "RXO's 'cost of purchased transportation' rises immediately. In Dec 2025, industry linehaul rates surged 15% month-over-month.", color: C.accent, arrow: true },
+            { step: "RXO's Sell-Side Lags", detail: "Shipper contracts have fixed rates + fuel surcharges. Surcharges adjust weekly (EIA-based) but only cover PART of the increase. Contract renegotiation takes 30-90 days.", color: C.blue, arrow: true },
+            { step: "Margin Gets Squeezed", detail: "The GAP between what RXO pays carriers and what shippers pay RXO shrinks. This is the 'brokerage gross margin' — and it's been crushed from 18% to 11.2%.", color: C.red, arrow: false },
+          ].map((s, i) => (
+            <div key={i}>
+              <div style={{ display: "flex", gap: 16, padding: 16, background: `${s.color}0a`, borderRadius: 10, border: `1px solid ${s.color}22` }}>
+                <div style={{ minWidth: 32, height: 32, borderRadius: "50%", background: s.color, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 14, flexShrink: 0 }}>{i + 1}</div>
+                <div>
+                  <div style={{ color: s.color, fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{s.step}</div>
+                  <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.5 }}>{s.detail}</div>
+                </div>
+              </div>
+              {s.arrow && <div style={{ textAlign: "center", color: C.textMuted, fontSize: 18, padding: "4px 0" }}>↓</div>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 16 }}>The Fuel Surcharge Gap — Why It Doesn't Fully Protect Brokers</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, marginBottom: 20 }}>
+          <div style={{ padding: 16, background: `${C.green}0a`, borderRadius: 10, border: `1px solid ${C.green}22` }}>
+            <div style={{ color: C.green, fontWeight: 700, fontSize: 13, marginBottom: 8 }}>What Surcharges Cover ✓</div>
+            <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>
+              Weekly EIA-indexed adjustments to linehaul rates. Typically calculated as: (Current Fuel Price - Base Price) ÷ Base MPG × Miles. Covers the MECHANICAL fuel cost increase at base efficiency assumptions.
+            </div>
+          </div>
+          <div style={{ padding: 16, background: `${C.red}0a`, borderRadius: 10, border: `1px solid ${C.red}22` }}>
+            <div style={{ color: C.red, fontWeight: 700, fontSize: 13, marginBottom: 8 }}>What Surcharges DON'T Cover ✗</div>
+            <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>
+              Carrier rate increases ABOVE the surcharge (market-driven premiums). Carrier exit-driven capacity tightening. Second-order costs (tires, lubricants, parts = petroleum-derived). The 1-4 week lag between EIA publication and contract application. Spot market premium vs contract rates.
+            </div>
+          </div>
+        </div>
+        <div style={{ padding: 16, background: `${C.accent}0a`, borderRadius: 10, border: `1px solid ${C.accent}22` }}>
+          <div style={{ color: C.accent, fontWeight: 700, fontSize: 13, marginBottom: 8 }}>The Broker's Dilemma</div>
+          <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>
+            In a rapid fuel spike, brokers like RXO face a scissors effect: carriers demand rate increases that exceed the surcharge adjustment, while shippers refuse to pay above their contracted all-in rate. The broker absorbs the difference. In the spot market (~30-40% of RXO's volume), rates eventually adjust — but in the contract market (~60-70%), the repricing cycle is measured in quarters, not days.
+          </div>
+        </div>
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 16 }}>RXO Revenue Mix (2025: $5.74B)</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+          {[
+            { name: "Truck Brokerage", pct: 74, rev: "$4.23B", exposure: "HIGH", color: C.red },
+            { name: "Last Mile", pct: 18, rev: "$1.03B", exposure: "LOW", color: C.green },
+            { name: "Managed Transport", pct: 8, rev: "$0.48B", exposure: "MEDIUM", color: C.accent },
+          ].map((s, i) => (
+            <div key={i} style={{ padding: 16, background: `${s.color}08`, borderRadius: 10, border: `1px solid ${s.color}22`, textAlign: "center" }}>
+              <div style={{ color: s.color, fontSize: 28, fontWeight: 800 }}>{s.pct}%</div>
+              <div style={{ color: C.text, fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{s.name}</div>
+              <div style={{ color: C.textDim, fontSize: 12 }}>{s.rev}</div>
+              <div style={{ marginTop: 8, fontSize: 10, fontWeight: 700, color: s.color, textTransform: "uppercase", letterSpacing: 1 }}>Fuel Exposure: {s.exposure}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ color: C.textDim, fontSize: 12, marginTop: 12, lineHeight: 1.6 }}>
+          <strong style={{ color: C.text }}>Key insight:</strong> ~74% of revenue is truck brokerage — the segment most exposed to fuel-driven margin compression. Last Mile (appliance delivery, furniture) uses mostly box trucks with shorter routes and is less fuel-intensive. Managed Transportation has longer contract cycles that can absorb some cost-plus structures.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HistoryTab() {
+  const [expanded, setExpanded] = useState(4);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Crude Oil Spikes & Freight Broker Impact</div>
+        <div style={{ color: C.textDim, fontSize: 13, marginBottom: 20 }}>Every major oil shock has compressed freight broker margins. The pattern is consistent — and RXO is living through it again right now.</div>
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ color: C.textMuted, fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Peak WTI Crude Price by Crisis</div>
+          <BarChart data={HISTORY.map((h, i) => ({ ...h, color: i === 4 ? C.red : i === 3 ? C.orange : C.blue }))} valueKey="wti" labelKey="period" colorKey="color" unit="" height={180} maxVal={160} />
+        </div>
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ color: C.textMuted, fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Peak Diesel Price by Crisis ($/gallon)</div>
+          <BarChart data={HISTORY.map((h, i) => ({ ...h, color: i === 4 ? C.red : i === 3 ? C.orange : C.accent }))} valueKey="diesel" labelKey="period" colorKey="color" unit="" height={180} maxVal={7} />
+        </div>
+      </div>
+
+      {HISTORY.map((h, i) => (
+        <div key={i} onClick={() => setExpanded(expanded === i ? -1 : i)} style={{
+          background: expanded === i ? C.cardHover : C.card,
+          border: `1px solid ${i === 4 ? C.red + "44" : C.border}`,
+          borderRadius: 14, padding: 20, cursor: "pointer", transition: "all 0.3s",
+        }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <div style={{ color: i === 4 ? C.red : C.text, fontSize: 16, fontWeight: 700 }}>
+                {h.period} {i === 4 && <span style={{ fontSize: 11, background: C.red, color: "#fff", padding: "2px 8px", borderRadius: 10, marginLeft: 8, verticalAlign: "middle" }}>NOW</span>}
+              </div>
+              <div style={{ color: C.textDim, fontSize: 12, marginTop: 4 }}>{h.event}</div>
+            </div>
+            <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ color: C.accent, fontSize: 18, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>WTI ${h.wti}</div>
+                <div style={{ color: C.textMuted, fontSize: 11 }}>Diesel ${h.diesel}/gal</div>
+              </div>
+              <div style={{ color: C.textMuted, fontSize: 18, transition: "transform 0.3s", transform: expanded === i ? "rotate(180deg)" : "rotate(0)" }}>▼</div>
+            </div>
+          </div>
+          {expanded === i && (
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: `1px solid ${C.border}` }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                <div style={{ padding: 12, background: `${C.accent}0a`, borderRadius: 8 }}>
+                  <div style={{ color: C.textMuted, fontSize: 10, textTransform: "uppercase", letterSpacing: 1 }}>Duration at Peak</div>
+                  <div style={{ color: C.accent, fontSize: 16, fontWeight: 700 }}>{h.duration}</div>
+                </div>
+                <div style={{ padding: 12, background: `${C.red}0a`, borderRadius: 8 }}>
+                  <div style={{ color: C.textMuted, fontSize: 10, textTransform: "uppercase", letterSpacing: 1 }}>Diesel vs Normal</div>
+                  <div style={{ color: C.red, fontSize: 16, fontWeight: 700 }}>+{((h.diesel / 3.0 - 1) * 100).toFixed(0)}%</div>
+                </div>
+              </div>
+              <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.7, padding: 12, background: C.bg, borderRadius: 8 }}>
+                <strong style={{ color: C.text }}>Impact on Freight Brokers:</strong> {h.brokerImpact}
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+
+      <div style={{ background: `linear-gradient(135deg, ${C.blueDim}, ${C.card})`, border: `1px solid ${C.blue}33`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.blue, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>The Repeating Pattern</div>
+        <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.7 }}>
+          Across all five crude spikes, the same sequence plays out for freight brokers: <strong style={{ color: C.text }}>Weeks 1-4:</strong> Carrier costs surge, broker margins compress sharply. <strong style={{ color: C.text }}>Weeks 4-8:</strong> Spot rates begin catching up, partial relief. <strong style={{ color: C.text }}>Months 3-6:</strong> Contract repricing catches up, small carriers exit the market, capacity tightens, and broker pricing power improves. <strong style={{ color: C.text }}>Months 6-12:</strong> New equilibrium — if crude stays elevated, freight rates and surcharges fully adjust, and brokers recover margins (sometimes to ABOVE pre-crisis levels due to reduced competition). The risk for RXO is surviving the first 90 days with margins that are already near zero.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScenariosTab() {
+  const [selected, setSelected] = useState(2);
+  const s = SCENARIOS[selected];
+  const baseGM = 11.2;
+  const projGM = Math.max(baseGM + s.gmImpact, 2);
+  const baseEbitda = 17;
+  const projEbitda = Math.max(baseEbitda + s.ebitdaImpact, -80);
+  const quarterlyRev = CURRENT.rxoRev / 4;
+  const grossProfit = quarterlyRev * (projGM / 100);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Crude Price Scenario Modeler</div>
+        <div style={{ color: C.textDim, fontSize: 13, marginBottom: 20 }}>Select a scenario to see the projected impact on RXO's financials over a sustained 6-12 month period.</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
+          {SCENARIOS.map((sc, i) => (
+            <button key={i} onClick={() => setSelected(i)} style={{
+              background: selected === i ? `${sc.color}22` : C.bg,
+              border: `2px solid ${selected === i ? sc.color : C.border}`,
+              borderRadius: 10, padding: "12px 10px", cursor: "pointer", textAlign: "center", transition: "all 0.2s",
+            }}>
+              <div style={{ color: sc.color, fontSize: 18, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>${sc.wti}</div>
+              <div style={{ color: C.text, fontSize: 11, fontWeight: 600, marginTop: 4 }}>{sc.name}</div>
+              <div style={{ color: C.textMuted, fontSize: 10, marginTop: 2 }}>Prob: {sc.probability}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{
+        background: `linear-gradient(135deg, ${s.color}11, ${C.card})`,
+        border: `1px solid ${s.color}33`, borderRadius: 14, padding: 24,
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div style={{ color: s.color, fontSize: 20, fontWeight: 700 }}>{s.name}</div>
+            <div style={{ color: C.textDim, fontSize: 13 }}>Sustained for 6-12 months</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ color: C.textMuted, fontSize: 11 }}>Scenario Probability</div>
+            <div style={{ color: s.color, fontSize: 24, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{s.probability}</div>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 20 }}>
+          <MetricCard label="WTI Crude" value={`$${s.wti}/bbl`} color={s.color} small />
+          <MetricCard label="Brent Crude" value={`$${s.brent}/bbl`} color={s.color} small />
+          <MetricCard label="Diesel" value={`$${s.diesel}/gal`} subtext={`${s.diesel > 3.50 ? "+" : ""}${((s.diesel / 3.50 - 1) * 100).toFixed(0)}% vs baseline`} color={s.color} small />
+        </div>
+
+        <div style={{ color: C.text, fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Projected RXO Impact (Quarterly)</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginBottom: 20 }}>
+          <div style={{ padding: 16, background: C.bg, borderRadius: 10 }}>
+            <div style={{ color: C.textMuted, fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Brokerage Gross Margin</div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ color: C.textDim, fontSize: 14, textDecoration: "line-through" }}>{baseGM}%</span>
+              <span style={{ color: C.text, fontSize: 10 }}>→</span>
+              <span style={{ color: projGM < baseGM ? C.red : C.green, fontSize: 24, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{projGM.toFixed(1)}%</span>
+            </div>
+            <div style={{ color: C.textDim, fontSize: 11, marginTop: 4 }}>Change: {s.gmImpact > 0 ? "+" : ""}{s.gmImpact} percentage points</div>
+          </div>
+          <div style={{ padding: 16, background: C.bg, borderRadius: 10 }}>
+            <div style={{ color: C.textMuted, fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Quarterly Adj. EBITDA</div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ color: C.textDim, fontSize: 14, textDecoration: "line-through" }}>${baseEbitda}M</span>
+              <span style={{ color: C.text, fontSize: 10 }}>→</span>
+              <span style={{ color: projEbitda < 0 ? C.red : projEbitda < baseEbitda ? C.orange : C.green, fontSize: 24, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>
+                {projEbitda < 0 ? "-" : ""}${Math.abs(projEbitda)}M
+              </span>
+            </div>
+            <div style={{ color: C.textDim, fontSize: 11, marginTop: 4 }}>Change: {s.ebitdaImpact > 0 ? "+" : ""}{s.ebitdaImpact}M from Q4'25 base</div>
+          </div>
+        </div>
+
+        <div style={{ color: C.text, fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Gross Margin Sensitivity</div>
+        <div style={{ padding: 16, background: C.bg, borderRadius: 10 }}>
+          <ProgressBar label="Pre-crisis GM (Q4'23)" value={18.0} max={22} color={C.green} />
+          <ProgressBar label="Pre-spike GM (Q4'25)" value={baseGM} max={22} color={C.accent} />
+          <ProgressBar label={`This Scenario (${s.name})`} value={projGM} max={22} color={projGM < 8 ? C.red : C.orange} />
+          <ProgressBar label="Breakeven Threshold" value={7.0} max={22} color={C.textMuted} />
+        </div>
+
+        <div style={{ marginTop: 16, padding: 16, background: C.bg, borderRadius: 10 }}>
+          <div style={{ color: C.text, fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Implied Valuation Impact</div>
+          <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>
+            At this scenario's margin level, RXO would generate approximately <strong style={{ color: s.color }}>${(grossProfit).toFixed(0)}M quarterly gross profit</strong> on brokerage 
+            and <strong style={{ color: s.color }}>${(projEbitda * 4).toFixed(0)}M annualized EBITDA</strong>.
+            {projEbitda < 0 ? (
+              <span style={{ color: C.red }}> This implies sustained EBITDA losses — the company would be burning cash and likely need to draw on its credit facility. Stock could test the 52-week low of $10.43.</span>
+            ) : projEbitda < 20 ? (
+              <span style={{ color: C.orange }}> At near-breakeven EBITDA, the stock would likely trade at or below book value. Downside to $10-12 range is realistic.</span>
+            ) : (
+              <span style={{ color: C.green }}> Margins would be stable enough to support the current stock price with potential for recovery as the market reprices.</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Diesel Price → Margin Impact Table</div>
+        <div style={{ color: C.textDim, fontSize: 12, marginBottom: 16 }}>Every $0.50/gallon increase in diesel costs RXO approximately 0.8-1.2 percentage points of brokerage gross margin in the near term (first 60 days before surcharges adjust).</div>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+            <thead>
+              <tr style={{ borderBottom: `1px solid ${C.border}` }}>
+                {["Diesel $/gal", "vs. Baseline", "GM Impact (bps)", "Est. Brokerage GM", "Quarterly EBITDA"].map(h => (
+                  <th key={h} style={{ padding: "8px 10px", textAlign: "left", color: C.textMuted, fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { diesel: 3.50, delta: "Baseline", bps: "0", gm: "14.0%", ebitda: "$42M", color: C.green },
+                { diesel: 4.00, delta: "+$0.50", bps: "-80", gm: "13.2%", ebitda: "$34M", color: C.blue },
+                { diesel: 4.50, delta: "+$1.00", bps: "-160", gm: "12.4%", ebitda: "$26M", color: C.blue },
+                { diesel: 5.00, delta: "+$1.50", bps: "-240", gm: "11.6%", ebitda: "$18M", color: C.accent },
+                { diesel: 5.38, delta: "+$1.88", bps: "-300", gm: "11.0%", ebitda: "$12M", color: C.orange },
+                { diesel: 6.00, delta: "+$2.50", bps: "-400", gm: "10.0%", ebitda: "$2M", color: C.orange },
+                { diesel: 7.00, delta: "+$3.50", bps: "-560", gm: "8.4%", ebitda: "-$18M", color: C.red },
+                { diesel: 8.50, delta: "+$5.00", bps: "-750", gm: "6.5%", ebitda: "-$48M", color: "#dc2626" },
+              ].map((r, i) => (
+                <tr key={i} style={{ borderBottom: `1px solid ${C.border}22`, background: r.diesel === 5.38 ? `${C.accent}11` : "transparent" }}>
+                  <td style={{ padding: "10px", color: r.color, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>${r.diesel.toFixed(2)}</td>
+                  <td style={{ padding: "10px", color: C.textDim }}>{r.delta}</td>
+                  <td style={{ padding: "10px", color: r.color, fontWeight: 600 }}>{r.bps}</td>
+                  <td style={{ padding: "10px", color: r.color, fontWeight: 600 }}>{r.gm}</td>
+                  <td style={{ padding: "10px", color: r.color, fontWeight: 700 }}>{r.ebitda}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ color: C.textMuted, fontSize: 11, marginTop: 12, fontStyle: "italic" }}>
+          * Assumes near-term impact (first 60 days) before fuel surcharges and contract repricing partially offset. After 3-6 months, impact moderates by ~30-50% as the market adjusts. The current diesel price ($5.38) is highlighted.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HedgingTab() {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <div style={{
+        background: `linear-gradient(135deg, ${C.redDim}, ${C.card})`,
+        border: `1px solid ${C.red}44`, borderRadius: 14, padding: 24,
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 32 }}>🚫</div>
+          <div>
+            <div style={{ color: C.red, fontSize: 18, fontWeight: 700 }}>RXO Does NOT Hedge Fuel Costs</div>
+            <div style={{ color: C.textDim, fontSize: 13 }}>No derivatives, no swaps, no options, no forwards</div>
+          </div>
+        </div>
+        <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.7 }}>
+          Based on RXO's SEC filings (10-K, 10-Q), the company does not maintain any fuel hedging program using financial derivatives. Their 10-K lists "fluctuations in fuel prices" as a key risk factor, and mentions employing strategies to mitigate impact — but these strategies amount to the fuel surcharge pass-through mechanism in shipper contracts, NOT financial hedging instruments. This is a critical distinction for investors modeling fuel price scenarios.
+        </div>
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 16 }}>How Different Companies Handle Fuel Risk</div>
+        {[
+          { name: "Airlines (Delta, Southwest)", approach: "Active Fuel Hedging", detail: "Use crude oil futures, swaps, and options. Typically hedge 30-60% of next 6-12 months' fuel consumption. Southwest famously saved $3.5B from hedging in 2000s.", effectiveness: "Smooths P&L volatility significantly. Provides 3-6 month buffer in spikes.", color: C.green, icon: "✈️" },
+          { name: "Asset-Heavy Truckers (Knight-Swift, Werner)", approach: "Fuel Surcharge + Some Hedging", detail: "Own their trucks, so direct fuel exposure. Use fuel surcharge programs AND some carriers maintain small hedging programs. Automatic surcharge adjustment tied to EIA diesel index.", effectiveness: "Surcharges cover 85-95% of fuel cost changes. Direct control over fleet efficiency. Some hedge residual gap.", color: C.blue, icon: "🚛" },
+          { name: "RXO (Asset-Light Broker)", approach: "Surcharge Pass-Through ONLY", detail: "No fuel derivatives. Relies entirely on fuel surcharge clauses in shipper contracts passing through to carrier payments. No direct fuel consumption to hedge. The risk is the MARGIN SPREAD, not the fuel cost itself.", effectiveness: "Surcharges cover the mechanical fuel component but NOT the carrier rate premium that emerges in tight markets. Creates a structural timing mismatch of 30-90 days during rapid spikes.", color: C.red, icon: "📱" },
+          { name: "CH Robinson (Competitor)", approach: "Surcharge + Dynamic Pricing", detail: "Similar asset-light model but with larger scale (largest US broker). Uses dynamic pricing algorithms to adjust faster. Also no meaningful fuel derivatives program.", effectiveness: "Scale provides slightly better pricing power with shippers. Still subject to the same margin compression pattern but with ~100bps wider base margins to absorb the impact.", color: C.accent, icon: "📦" },
+        ].map((c, i) => (
+          <div key={i} style={{ padding: 16, background: C.bg, borderRadius: 10, marginBottom: 12, borderLeft: `3px solid ${c.color}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 20 }}>{c.icon}</span>
+                <span style={{ color: C.text, fontWeight: 700, fontSize: 14 }}>{c.name}</span>
+              </div>
+              <span style={{ color: c.color, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, background: `${c.color}15`, padding: "4px 10px", borderRadius: 6 }}>{c.approach}</span>
+            </div>
+            <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6, marginBottom: 8 }}>{c.detail}</div>
+            <div style={{ color: C.textMuted, fontSize: 11, lineHeight: 1.5, padding: 8, background: `${c.color}08`, borderRadius: 6 }}>
+              <strong style={{ color: c.color }}>Effectiveness:</strong> {c.effectiveness}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Why RXO Probably Doesn't (and Maybe Can't) Hedge</div>
+        {[
+          { q: "They don't burn fuel — what would they hedge?", a: "This is the core issue. RXO's exposure isn't to fuel prices directly — it's to the SPREAD between carrier rates and shipper rates. This spread is influenced by fuel but also by supply/demand, capacity, contract timing, and negotiating power. You can't hedge a spread with a simple crude oil future." },
+          { q: "Could they hedge with diesel futures?", a: "Theoretically, yes — they could short ULSD futures to offset the expected increase in carrier costs. But this introduces basis risk (carrier rate increases ≠ diesel price increases exactly) and would require significant capital for margin requirements. For a company with a $2.3B market cap and net losses, this is impractical." },
+          { q: "What about contractual protections?", a: "RXO's best 'hedge' is contract structure: more spot market exposure (adjusts faster), shorter contract terms, tighter fuel surcharge triggers, and cost-plus pricing models for managed transportation clients. They appear to be moving in this direction but it takes time." },
+          { q: "So what actually protects RXO?", a: "Time and the market cycle. In every historical fuel spike, the freight market eventually reprices fully — usually within 90-120 days. The question is whether RXO's already-thin margins can survive the adjustment period. With Q1'26 EBITDA guided at $8.5M, there is very little cushion." },
+        ].map((item, i) => (
+          <div key={i} style={{ marginBottom: 16, paddingBottom: 16, borderBottom: i < 3 ? `1px solid ${C.border}22` : "none" }}>
+            <div style={{ color: C.accent, fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{item.q}</div>
+            <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>{item.a}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Fuel Risk Scorecard</div>
+        {[
+          { factor: "Direct Fuel Exposure", score: 2, max: 10, desc: "Asset-light = no direct fuel cost", color: C.green },
+          { factor: "Indirect Margin Exposure", score: 8, max: 10, desc: "High — carrier cost pass-through timing mismatch", color: C.red },
+          { factor: "Hedging Protection", score: 1, max: 10, desc: "None — no derivatives, no structured hedges", color: C.red },
+          { factor: "Margin Buffer", score: 2, max: 10, desc: "Very thin — 11.2% GM with breakeven near 7%", color: C.red },
+          { factor: "Repricing Agility", score: 5, max: 10, desc: "Mixed — spot adjusts fast, contracts lag 30-90 days", color: C.accent },
+          { factor: "Balance Sheet Resilience", score: 5, max: 10, desc: "D/E 0.25, $400M new notes, current ratio 1.27", color: C.accent },
+        ].map((f, i) => (
+          <ProgressBar key={i} label={`${f.factor} — ${f.desc}`} value={f.score} max={f.max} color={f.color} />
+        ))}
+        <div style={{ marginTop: 12, padding: 16, background: `${C.red}0a`, borderRadius: 10, border: `1px solid ${C.red}22` }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ color: C.text, fontWeight: 700, fontSize: 14 }}>Overall Fuel Risk Rating</span>
+            <span style={{ color: C.red, fontWeight: 800, fontSize: 24, fontFamily: "'JetBrains Mono', monospace" }}>7.2 / 10</span>
+          </div>
+          <div style={{ color: C.textDim, fontSize: 12, marginTop: 4 }}>HIGH — Significant indirect exposure with minimal hedging protection and thin margin buffer</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const STOCK_PERIODS = [
+  { period: "2022 Ukraine Spike", dateRange: "Feb-Jun 2022", ticker: "XPO (pre-spin)", startPrice: 75.50, endPrice: 48.20, crude: "WTI $67→$124", crudeChg: "+85%", stockChg: "-36%", note: "XPO included brokerage (pre-RXO spin). Stock dropped 36% as freight margins compressed and macro fears rose. Brokerage GM fell ~300bps.", color: C.orange },
+  { period: "RXO Spin-Off Launch", dateRange: "Nov 2022", ticker: "RXO", startPrice: 18.00, endPrice: 15.50, crude: "WTI normalizing ~$80", crudeChg: "Stable", stockChg: "-14%", note: "RXO spun off from XPO in Nov 2022 during a soft freight market. Stock drifted lower as brokerage volumes weakened.", color: C.blue },
+  { period: "2023 Freight Recession", dateRange: "Jan-Oct 2023", ticker: "RXO", startPrice: 16.80, endPrice: 18.50, crude: "WTI $72→$90", crudeChg: "+25%", stockChg: "+10%", note: "Despite crude rising moderately, the freight market was so depressed that carrier rates stayed low. RXO margins held near 17-18% because BOTH sides were weak.", color: C.green },
+  { period: "Coyote Acquisition Rally", dateRange: "Jun-Jul 2024", ticker: "RXO", startPrice: 22.00, endPrice: 32.82, crude: "WTI ~$78", crudeChg: "Stable", stockChg: "+49%", note: "RXO hit all-time high of $32.82 on Coyote Logistics acquisition announcement. Market priced in synergies and scale benefits.", color: C.green },
+  { period: "Margin Squeeze Selloff", dateRange: "Aug 2024-Nov 2025", ticker: "RXO", startPrice: 32.82, endPrice: 10.43, crude: "WTI $68→$62", crudeChg: "-9%", stockChg: "-68%", note: "Brutal selloff as Coyote integration costs mounted, freight market stayed soft, and brokerage margins compressed from 18% to 11-12%. Hit all-time low of $10.43.", color: C.red },
+  { period: "2026 Iran Conflict (Now)", dateRange: "Feb 28-Present", ticker: "RXO", startPrice: 16.07, endPrice: 13.91, crude: "WTI $62→$105", crudeChg: "+69%", stockChg: "-13%", note: "RXO down 13% since Iran strikes began. Diesel surging from $3.50 to $5.38. Carrier costs spiking. Already-thin margins under severe additional pressure. Stock fell 11% in a single session on Mar 7.", color: C.red },
+];
+
+const ANALYST_RATINGS = [
+  { firm: "Barclays", analyst: "B. Wadewitz", rating: "Overweight", pt: "$17", prev: "$15", date: "Mar 4", stance: "bull", commentary: "Raised PT to $17. Sees RXO as attractively positioned for freight cycle recovery. Notes Coyote synergies and AI-driven productivity gains as catalysts, but acknowledges near-term margin headwinds." },
+  { firm: "Truist Securities", analyst: "S. Benjamin", rating: "Buy", pt: "$20", prev: "$18", date: "Feb 9", stance: "bull", commentary: "Highest PT on the Street at $20 (53% upside). Views RXO as 'increasingly attractive' at trough margins. Believes earnings power is temporarily masked by cycle timing, not competitive weakness. Initiated 2027 estimates showing strong recovery." },
+  { firm: "Citigroup", analyst: "C. Wetherbee", rating: "Neutral", pt: "$18", prev: "$15", date: "Feb 9", stance: "neutral", commentary: "Raised PT to $18 but maintains Neutral stance. Sees improving freight conditions but wants evidence that margin recovery can offset integration costs. Cautious on near-term execution risk." },
+  { firm: "Bank of America", analyst: "K. Hoexter", rating: "Neutral", pt: "$15", prev: "$17", date: "Mar 25", stance: "bear", commentary: "CUT PT from $17 to $15 (most recent action). Questioned persistent restructuring costs and sequential EBITDA declines on Q4 call. Concerned about buy-rate pressure outpacing sell-rate recovery. Views Iran conflict fuel spike as incremental negative." },
+  { firm: "JPMorgan", analyst: "B. Ossenbeck", rating: "Neutral", pt: "$14", prev: "$15", date: "Feb 8", stance: "bear", commentary: "Lowered PT to $14, the lowest among major banks. Skeptical of near-term margin recovery given soft demand and elevated carrier costs. Wants to see sequential improvement before turning constructive." },
+  { firm: "Stifel", analyst: "B. Holt", rating: "Hold", pt: "$17", prev: "$14", date: "Feb 9", stance: "neutral", commentary: "Raised PT to $17 from $14. Acknowledges RXO's technological edge and expects it to support growth over time. Maintaining Hold rating due to near-term uncertainty around freight cycle timing and margin trajectory." },
+  { firm: "Stephens", analyst: "J. Inglesby", rating: "Equal Weight", pt: "$15", prev: "$15", date: "Feb 9", stance: "neutral", commentary: "Maintained $15 PT. Balanced view — sees value in the platform and Coyote synergies but notes the freight market needs to cooperate for the thesis to work." },
+  { firm: "Zacks Research", analyst: "—", rating: "Strong Sell", pt: "—", prev: "—", date: "Jan 9", stance: "bear", commentary: "Downgraded from Hold to Strong Sell. Quantitative model flags deteriorating earnings revisions, negative momentum, and weak profitability metrics relative to sector peers." },
+];
+
+function AnalystsTab() {
+  const [expandedRating, setExpandedRating] = useState(-1);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      {/* Stock snapshot */}
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 18, fontWeight: 700, marginBottom: 4 }}>RXO Stock Snapshot</div>
+        <div style={{ color: C.textDim, fontSize: 12, marginBottom: 16 }}>NYSE: RXO • Beta 2.42 (very high sensitivity to market moves)</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 16 }}>
+          <MetricCard label="Current Price" value="$13.91" color={C.red} small />
+          <MetricCard label="52-Wk High" value="$19.66" subtext="Jul 2025" color={C.textMuted} small />
+          <MetricCard label="52-Wk Low" value="$10.43" subtext="Nov 2025" color={C.red} small />
+          <MetricCard label="All-Time High" value="$32.82" subtext="Jul 2024" color={C.green} small />
+          <MetricCard label="Market Cap" value="$2.28B" color={C.textMuted} small />
+          <MetricCard label="Avg PT" value="$16.07" subtext="15% upside" color={C.accent} small />
+        </div>
+        <div style={{ padding: 14, background: C.bg, borderRadius: 10 }}>
+          <div style={{ color: C.textMuted, fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>Price Journey: Key Milestones</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 0, overflowX: "auto", paddingBottom: 8 }}>
+            {[
+              { label: "Spin-Off", price: "$18", date: "Nov '22", color: C.blue },
+              { label: "ATH", price: "$32.82", date: "Jul '24", color: C.green },
+              { label: "ATL", price: "$10.43", date: "Nov '25", color: C.red },
+              { label: "Pre-Iran", price: "$16.07", date: "Feb '26", color: C.accent },
+              { label: "Now", price: "$13.91", date: "Mar '26", color: C.red },
+            ].map((m, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center" }}>
+                <div style={{ textAlign: "center", minWidth: 70, padding: "6px 4px" }}>
+                  <div style={{ color: m.color, fontSize: 16, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{m.price}</div>
+                  <div style={{ color: C.text, fontSize: 10, fontWeight: 600 }}>{m.label}</div>
+                  <div style={{ color: C.textMuted, fontSize: 9 }}>{m.date}</div>
+                </div>
+                {i < 4 && <div style={{ color: C.textMuted, fontSize: 14, margin: "0 2px" }}>→</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Stock performance during crude spikes */}
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Stock Performance During Crude Oil Spikes</div>
+        <div style={{ color: C.textDim, fontSize: 12, marginBottom: 16 }}>RXO was spun off from XPO in Nov 2022. For the 2022 Ukraine spike, XPO (which included the brokerage) is used as proxy.</div>
+        {STOCK_PERIODS.map((sp, i) => (
+          <div key={i} style={{ padding: 16, background: C.bg, borderRadius: 10, marginBottom: 10, borderLeft: `3px solid ${sp.color}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+              <div>
+                <div style={{ color: C.text, fontWeight: 700, fontSize: 14 }}>
+                  {sp.period} {i === 5 && <span style={{ fontSize: 10, background: C.red, color: "#fff", padding: "2px 6px", borderRadius: 8, marginLeft: 6, verticalAlign: "middle" }}>CURRENT</span>}
+                </div>
+                <div style={{ color: C.textMuted, fontSize: 11 }}>{sp.dateRange} • {sp.ticker}</div>
+              </div>
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <div style={{ textAlign: "center", padding: "4px 10px", background: `${sp.color}15`, borderRadius: 6 }}>
+                  <div style={{ color: C.textMuted, fontSize: 9, textTransform: "uppercase" }}>Stock</div>
+                  <div style={{ color: sp.stockChg.startsWith("-") ? C.red : C.green, fontSize: 16, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{sp.stockChg}</div>
+                </div>
+                <div style={{ textAlign: "center", padding: "4px 10px", background: `${C.accent}10`, borderRadius: 6 }}>
+                  <div style={{ color: C.textMuted, fontSize: 9, textTransform: "uppercase" }}>Crude</div>
+                  <div style={{ color: C.accent, fontSize: 16, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{sp.crudeChg}</div>
+                </div>
+              </div>
+            </div>
+            <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>{sp.note}</div>
+            <div style={{ color: C.textMuted, fontSize: 11, marginTop: 6 }}>{sp.crude} • ${sp.startPrice} → ${sp.endPrice}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Key pattern */}
+      <div style={{ background: `linear-gradient(135deg, ${C.accentDim}, ${C.card})`, border: `1px solid ${C.accent}33`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.accent, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>Key Takeaway: Oil Up = RXO Down (With a Twist)</div>
+        <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.7 }}>
+          The historical pattern is clear: when crude spikes sharply, freight broker stocks sell off — but the <strong style={{ color: C.text }}>magnitude depends on the starting margin level</strong>. In 2022, XPO/RXO entered the Ukraine spike with 17-18% brokerage margins and the stock fell ~36%. In 2023, crude rose 25% but RXO stock actually gained 10% because margins were so depressed that carrier rate pressure was minimal. Today, RXO enters the Iran spike with 11% margins — the thinnest ever — and stock is already down 57% from its ATH. The question is whether the downside is priced in or whether $10.43 gets retested. With a beta of 2.42, RXO amplifies every market move, making it especially volatile in crisis environments.
+        </div>
+      </div>
+
+      {/* Sell-side analyst ratings */}
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Sell-Side Analyst Ratings</div>
+        <div style={{ color: C.textDim, fontSize: 12, marginBottom: 16 }}>Latest ratings as of March 2026. 15 analysts covering RXO. Consensus: Hold. Avg PT: $16.07.</div>
+
+        {/* Rating distribution */}
+        <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+          {[
+            { label: "Buy / Overweight", count: 4, color: C.green },
+            { label: "Hold / Neutral", count: 7, color: C.accent },
+            { label: "Sell / Underweight", count: 4, color: C.red },
+          ].map((r, i) => (
+            <div key={i} style={{ flex: 1, minWidth: 120, padding: 12, background: `${r.color}0a`, borderRadius: 8, border: `1px solid ${r.color}22`, textAlign: "center" }}>
+              <div style={{ color: r.color, fontSize: 28, fontWeight: 800 }}>{r.count}</div>
+              <div style={{ color: C.textDim, fontSize: 11 }}>{r.label}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Individual ratings */}
+        {ANALYST_RATINGS.map((ar, i) => (
+          <div key={i} onClick={() => setExpandedRating(expandedRating === i ? -1 : i)}
+            style={{
+              padding: 14, background: C.bg, borderRadius: 10, marginBottom: 8, cursor: "pointer",
+              borderLeft: `3px solid ${ar.stance === "bull" ? C.green : ar.stance === "bear" ? C.red : C.accent}`,
+              transition: "all 0.2s",
+            }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ fontWeight: 700, color: C.text, fontSize: 14, minWidth: 100 }}>{ar.firm}</div>
+                <span style={{
+                  fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 4, letterSpacing: 0.5,
+                  color: ar.stance === "bull" ? C.green : ar.stance === "bear" ? C.red : C.accent,
+                  background: ar.stance === "bull" ? `${C.green}15` : ar.stance === "bear" ? `${C.red}15` : `${C.accent}15`,
+                }}>{ar.rating}</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ color: C.text, fontSize: 16, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>PT {ar.pt}</div>
+                  <div style={{ color: C.textMuted, fontSize: 10 }}>from {ar.prev} • {ar.date}</div>
+                </div>
+                <div style={{ color: C.textMuted, fontSize: 14, transition: "transform 0.3s", transform: expandedRating === i ? "rotate(180deg)" : "rotate(0)" }}>▼</div>
+              </div>
+            </div>
+            {expandedRating === i && (
+              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.border}22`, color: C.textDim, fontSize: 12, lineHeight: 1.6 }}>
+                {ar.commentary}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Key quotes from Q4 earnings call */}
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.text, fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Key Quotes: Q4 2025 Earnings Call (Feb 6, 2026)</div>
+        <div style={{ color: C.textDim, fontSize: 12, marginBottom: 16 }}>RXO management commentary that's directly relevant to the fuel cost thesis.</div>
+        {[
+          { speaker: "Drew Wilkerson, CEO", quote: "Industry buy rates increased by about 15% month over month in December — the largest November to December increase in industry-wide buy rates in sixteen years.", tag: "Margin Pressure", color: C.red },
+          { speaker: "Drew Wilkerson, CEO", quote: "This represents potentially the biggest structural change in transportation since deregulation, driven by regulatory enforcement on non-compliant CDL holders and ongoing carrier exits.", tag: "Supply Shock", color: C.orange },
+          { speaker: "Jamie Harris, CFO", quote: "Brokerage gross margin was 11.9%, slightly below the low end of our outlook, declining 160 basis points sequentially. Costs moved faster than revenue per load.", tag: "Margin Miss", color: C.red },
+          { speaker: "Jamie Harris, CFO", quote: "We anticipate brokerage gross margin will be between 11-13% in Q1. We expect Q1 adjusted EBITDA to be in the range of $5 million to $12 million.", tag: "Weak Guidance", color: C.orange },
+          { speaker: "Jared Weisfeld, CSO", quote: "Productivity increased by 19% year-over-year via AI. We're seeing strong incremental contribution margins from technology investments and feel confident about the second half of the year.", tag: "Bull Case", color: C.green },
+          { speaker: "Drew Wilkerson, CEO", quote: "Our late-stage brokerage sales pipeline grew more than 50% year over year. When demand ultimately recovers, we are set up very well to be a beneficiary.", tag: "Future Catalyst", color: C.blue },
+        ].map((q, i) => (
+          <div key={i} style={{ padding: 14, background: C.bg, borderRadius: 10, marginBottom: 10, borderLeft: `3px solid ${q.color}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <div style={{ color: C.text, fontSize: 12, fontWeight: 600 }}>{q.speaker}</div>
+              <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 4, color: q.color, background: `${q.color}15`, textTransform: "uppercase", letterSpacing: 0.5 }}>{q.tag}</span>
+            </div>
+            <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6, fontStyle: "italic" }}>"{q.quote}"</div>
+          </div>
+        ))}
+      </div>
+
+      {/* What analysts are NOT talking about */}
+      <div style={{ background: `linear-gradient(135deg, ${C.redDim}, ${C.card})`, border: `1px solid ${C.red}33`, borderRadius: 14, padding: 24 }}>
+        <div style={{ color: C.red, fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>What Most Analysts Aren't Pricing In</div>
+        <div style={{ color: C.textDim, fontSize: 13, lineHeight: 1.7 }}>
+          Most of the analyst PTs above were set in early February 2026, <strong style={{ color: C.text }}>before the Iran conflict began on Feb 28</strong>. The consensus $16.07 PT and the bullish $20 Truist target assume a normalizing freight cycle with crude at ~$60-65. With Brent now at $114 and diesel at $5.38, the fundamental assumptions underlying these targets have shifted significantly. BofA's March 25 cut to $15 is the only post-conflict adjustment so far. Expect a wave of estimate cuts in April ahead of Q1 earnings.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [activeTab, setActiveTab] = useState("verdict");
+
+  return (
+    <div style={{
+      background: C.bg, color: C.text, fontFamily: "'Inter', -apple-system, sans-serif",
+      minHeight: "100vh", padding: "16px 16px 40px", maxWidth: 860, margin: "0 auto",
+    }}>
+      <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: `1px solid ${C.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+          <span style={{ fontSize: 10, fontWeight: 700, color: C.red, background: `${C.red}22`, padding: "3px 8px", borderRadius: 4, letterSpacing: 1, textTransform: "uppercase" }}>Investment Analysis</span>
+          <span style={{ fontSize: 10, color: C.textMuted }}>Mar 30, 2026</span>
+        </div>
+        <div style={{ fontSize: 24, fontWeight: 800, color: C.text, fontFamily: "'Space Grotesk', sans-serif", lineHeight: 1.2 }}>
+          RXO Fuel Price Sensitivity Analysis
+        </div>
+        <div style={{ fontSize: 13, color: C.textDim, marginTop: 4 }}>
+          Iran conflict scenario • Brent $114 / WTI $105 • Sustained 6-12 month model
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 4, marginBottom: 20, overflowX: "auto", paddingBottom: 4 }}>
+        {TABS.map(t => (
+          <button key={t.id} onClick={() => setActiveTab(t.id)} style={{
+            background: activeTab === t.id ? `${C.accent}22` : "transparent",
+            border: `1px solid ${activeTab === t.id ? C.accent : C.border}`,
+            borderRadius: 8, padding: "8px 14px", cursor: "pointer",
+            color: activeTab === t.id ? C.accent : C.textDim,
+            fontSize: 12, fontWeight: 600, whiteSpace: "nowrap", transition: "all 0.2s",
+            display: "flex", alignItems: "center", gap: 6,
+          }}>
+            <span>{t.icon}</span><span>{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "verdict" && <VerdictTab />}
+      {activeTab === "model" && <ModelTab />}
+      {activeTab === "history" && <HistoryTab />}
+      {activeTab === "scenarios" && <ScenariosTab />}
+      {activeTab === "hedging" && <HedgingTab />}
+      {activeTab === "analysts" && <AnalystsTab />}
+
+      <div style={{ marginTop: 32, padding: 16, borderTop: `1px solid ${C.border}`, color: C.textMuted, fontSize: 10, lineHeight: 1.5 }}>
+        <strong>Disclaimer:</strong> This analysis is for informational purposes only and does not constitute investment advice. All projections are estimates based on historical patterns and publicly available data. Actual results may differ materially. The author is not a financial advisor. Consult a qualified financial professional before making investment decisions. Data sources: RXO SEC filings (10-K, 10-Q, 8-K), EIA, FreightWaves, Bloomberg, FRED.
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
